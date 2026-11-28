@@ -1,0 +1,6 @@
+{
+  "name": "LexiMaster",
+  "description": "Learn words. Remember forever. Offline-first English–Uzbek spaced repetition vocabulary mastery app.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
