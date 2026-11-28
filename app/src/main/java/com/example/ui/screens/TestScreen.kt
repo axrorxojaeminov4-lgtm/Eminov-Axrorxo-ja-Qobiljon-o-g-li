@@ -17,13 +17,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -50,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.FlashcardEntity
@@ -78,6 +81,12 @@ enum class TestDirection(val label: String) {
 
 private enum class TestPhase { CONFIG, RUNNING, RESULTS }
 
+private data class TestMatchPair(
+    val cardId: String,
+    val word: String,
+    val translation: String
+)
+
 private data class TestQuestion(
     val id: String,
     val card: FlashcardEntity,
@@ -87,7 +96,7 @@ private data class TestQuestion(
     val choices: List<String> = emptyList(),
     val expected: String,
     val tfStatementPair: Pair<String, Boolean>? = null,
-    val matchPairs: List<Pair<String, String>> = emptyList()
+    val matchPairs: List<TestMatchPair> = emptyList()
 )
 
 private data class TestAnswerResult(
@@ -119,6 +128,7 @@ fun TestScreen(
     var qIndex by remember { mutableIntStateOf(0) }
     var results by remember { mutableStateOf<List<TestAnswerResult>>(emptyList()) }
     var testStartedAt by remember { mutableLongStateOf(0L) }
+    var questionShownAtMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var elapsedSeconds by remember { mutableIntStateOf(0) }
     var remainingSeconds by remember { mutableIntStateOf(0) }
 
@@ -126,9 +136,9 @@ fun TestScreen(
     var immediateFeedback by remember { mutableStateOf<TestAnswerResult?>(null) }
     var showReviewMistakes by remember { mutableStateOf(false) }
 
-    // Matching question sub-state
-    var selectedLeft by remember { mutableStateOf<String?>(null) }
-    var matchedLefts by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Matching question sub-state (keyed by cardId so identical translations never collide)
+    var selectedLeftCardId by remember { mutableStateOf<String?>(null) }
+    var matchedCardIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var matchMistakeCount by remember { mutableIntStateOf(0) }
 
     val pool = remember(state.cards, state.selectedSetIdForMode) {
@@ -148,6 +158,13 @@ fun TestScreen(
                     }
                 }
             }
+        }
+    }
+
+    val activeQuestion = if (phase == TestPhase.RUNNING) questions.getOrNull(qIndex) else null
+    LaunchedEffect(phase, activeQuestion?.id) {
+        if (phase == TestPhase.RUNNING && activeQuestion?.type == TestQuestionType.LISTENING) {
+            onSpeak(activeQuestion.card.word, false)
         }
     }
 
@@ -178,12 +195,14 @@ fun TestScreen(
         results = emptyList()
         writtenInput = ""
         immediateFeedback = null
-        selectedLeft = null
-        matchedLefts = emptySet()
+        selectedLeftCardId = null
+        matchedCardIds = emptySet()
         matchMistakeCount = 0
         elapsedSeconds = 0
         remainingSeconds = timeLimitMinutes * 60
-        testStartedAt = System.currentTimeMillis()
+        val nowMs = System.currentTimeMillis()
+        testStartedAt = nowMs
+        questionShownAtMs = nowMs
         showReviewMistakes = false
         phase = TestPhase.RUNNING
     }
@@ -191,14 +210,16 @@ fun TestScreen(
     fun submitAnswer(question: TestQuestion, answer: String, isCorrect: Boolean) {
         val res = TestAnswerResult(question = question, userAnswer = answer, isCorrect = isCorrect)
         results = results + res
-        onRecordAttempt(question.card, isCorrect, StudyModeType.TEST, 0L)
+        val responseMs = (System.currentTimeMillis() - questionShownAtMs).coerceAtLeast(0L)
+        onRecordAttempt(question.card, isCorrect, StudyModeType.TEST, responseMs)
         if (showImmediateResult) {
             immediateFeedback = res
         } else {
             writtenInput = ""
-            selectedLeft = null
-            matchedLefts = emptySet()
+            selectedLeftCardId = null
+            matchedCardIds = emptySet()
             matchMistakeCount = 0
+            questionShownAtMs = System.currentTimeMillis()
             if (qIndex < questions.lastIndex) qIndex++ else phase = TestPhase.RESULTS
         }
     }
@@ -206,9 +227,10 @@ fun TestScreen(
     fun goNextAfterFeedback() {
         immediateFeedback = null
         writtenInput = ""
-        selectedLeft = null
-        matchedLefts = emptySet()
+        selectedLeftCardId = null
+        matchedCardIds = emptySet()
         matchMistakeCount = 0
+        questionShownAtMs = System.currentTimeMillis()
         if (qIndex < questions.lastIndex) qIndex++ else phase = TestPhase.RESULTS
     }
 
@@ -404,10 +426,17 @@ fun TestScreen(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             if (q.type == TestQuestionType.LISTENING) {
-                                Button(onClick = { onSpeak(q.card.word, false) }) {
-                                    Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null)
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Play Audio")
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Button(onClick = { onSpeak(q.card.word, false) }) {
+                                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null)
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Play Audio")
+                                    }
+                                    OutlinedButton(onClick = { onSpeak(q.card.word, true) }) {
+                                        Icon(Icons.Rounded.SlowMotionVideo, contentDescription = null)
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Slow")
+                                    }
                                 }
                             } else {
                                 Text(
@@ -446,23 +475,28 @@ fun TestScreen(
                             }
 
                             TestQuestionType.WRITTEN, TestQuestionType.FILL_BLANK -> {
-                                OutlinedTextField(
-                                    value = writtenInput,
-                                    onValueChange = { writtenInput = it },
-                                    label = { Text("Type your answer") },
-                                    singleLine = true,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("test_written_input")
-                                )
-                                Button(
-                                    onClick = {
+                                val submitWritten = {
+                                    if (writtenInput.isNotBlank()) {
                                         val ok = ImportExportParser.levenshteinDistance(
                                             writtenInput,
                                             q.expected
                                         ) <= state.settings.spellingTolerance
                                         submitAnswer(q, writtenInput.trim(), ok)
-                                    },
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = writtenInput,
+                                    onValueChange = { writtenInput = it },
+                                    label = { Text("Type your answer") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { submitWritten() }),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("test_written_input")
+                                )
+                                Button(
+                                    onClick = submitWritten,
                                     enabled = writtenInput.isNotBlank(),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -474,7 +508,7 @@ fun TestScreen(
                             }
 
                             TestQuestionType.MATCHING -> {
-                                val rightList = remember(q.id) { q.matchPairs.map { it.second }.shuffled() }
+                                val rightList = remember(q.id) { q.matchPairs.shuffled() }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -483,11 +517,11 @@ fun TestScreen(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        q.matchPairs.forEach { (en, _) ->
-                                            val done = en in matchedLefts
-                                            val sel = selectedLeft == en
+                                        q.matchPairs.forEach { pair ->
+                                            val done = pair.cardId in matchedCardIds
+                                            val sel = selectedLeftCardId == pair.cardId
                                             Card(
-                                                onClick = { if (!done) selectedLeft = en },
+                                                onClick = { if (!done) selectedLeftCardId = pair.cardId },
                                                 colors = CardDefaults.cardColors(
                                                     containerColor = when {
                                                         done -> LocalSemanticColors.current.successContainer
@@ -497,7 +531,7 @@ fun TestScreen(
                                                 )
                                             ) {
                                                 Text(
-                                                    text = en,
+                                                    text = pair.word,
                                                     modifier = Modifier.padding(12.dp),
                                                     style = MaterialTheme.typography.bodyMedium
                                                 )
@@ -508,18 +542,19 @@ fun TestScreen(
                                         modifier = Modifier.weight(1f),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        rightList.forEach { uz ->
-                                            val ownerEn = q.matchPairs.firstOrNull { it.second == uz }?.first
-                                            val done = ownerEn != null && ownerEn in matchedLefts
+                                        rightList.forEach { rightPair ->
+                                            val done = rightPair.cardId in matchedCardIds
                                             Card(
                                                 onClick = {
-                                                    val left = selectedLeft
-                                                    if (!done && left != null) {
-                                                        val expectedUz = q.matchPairs.firstOrNull { it.first == left }?.second
-                                                        if (expectedUz == uz) {
-                                                            matchedLefts = matchedLefts + left
-                                                            selectedLeft = null
-                                                            if (matchedLefts.size == q.matchPairs.size) {
+                                                    val leftId = selectedLeftCardId
+                                                    if (!done && leftId != null) {
+                                                        val leftPair = q.matchPairs.firstOrNull { it.cardId == leftId }
+                                                        val isExactOrEquivalent = leftId == rightPair.cardId ||
+                                                            (leftPair != null && leftPair.translation.equals(rightPair.translation, ignoreCase = true))
+                                                        if (isExactOrEquivalent) {
+                                                            matchedCardIds = matchedCardIds + rightPair.cardId
+                                                            selectedLeftCardId = null
+                                                            if (matchedCardIds.size == q.matchPairs.size) {
                                                                 submitAnswer(
                                                                     q,
                                                                     "Matched ${q.matchPairs.size} pairs",
@@ -528,7 +563,7 @@ fun TestScreen(
                                                             }
                                                         } else {
                                                             matchMistakeCount++
-                                                            selectedLeft = null
+                                                            selectedLeftCardId = null
                                                         }
                                                     }
                                                 },
@@ -538,7 +573,7 @@ fun TestScreen(
                                                 )
                                             ) {
                                                 Text(
-                                                    text = uz,
+                                                    text = rightPair.translation,
                                                     modifier = Modifier.padding(12.dp),
                                                     style = MaterialTheme.typography.bodyMedium
                                                 )
@@ -703,7 +738,8 @@ private fun buildTestQuestion(
             val prompt = if (enToUz) card.word else card.translation
             val expected = if (enToUz) card.translation else card.word
             val distractors = others.map { if (enToUz) it.translation else it.word }
-                .distinct()
+                .filter { !it.equals(expected, ignoreCase = true) }
+                .distinctBy { it.lowercase() }
                 .shuffled()
                 .take(3)
             val rawChoices = distractors + expected
@@ -730,8 +766,9 @@ private fun buildTestQuestion(
             )
         }
         TestQuestionType.TRUE_FALSE -> {
-            val isTrue = index % 2 == 0 || others.isEmpty()
-            val shownTrans = if (isTrue) card.translation else others.random().translation
+            val falseCandidates = others.filter { !it.translation.equals(card.translation, ignoreCase = true) }
+            val isTrue = index % 2 == 0 || falseCandidates.isEmpty()
+            val shownTrans = if (isTrue) card.translation else falseCandidates.random().translation
             TestQuestion(
                 id = "q_${index}_${card.id}",
                 card = card,
@@ -760,7 +797,11 @@ private fun buildTestQuestion(
             )
         }
         TestQuestionType.LISTENING -> {
-            val distractors = others.map { it.translation }.distinct().shuffled().take(3)
+            val distractors = others.map { it.translation }
+                .filter { !it.equals(card.translation, ignoreCase = true) }
+                .distinctBy { it.lowercase() }
+                .shuffled()
+                .take(3)
             val rawChoices = distractors + card.translation
             TestQuestion(
                 id = "q_${index}_${card.id}",
@@ -773,7 +814,17 @@ private fun buildTestQuestion(
             )
         }
         TestQuestionType.MATCHING -> {
-            val group = (listOf(card) + others.shuffled().take(3)).distinctBy { it.id }
+            val group = mutableListOf(card)
+            val usedWords = mutableSetOf(card.word.trim().lowercase())
+            val usedTrans = mutableSetOf(card.translation.trim().lowercase())
+            for (cand in others.shuffled()) {
+                if (group.size >= 4) break
+                val wKey = cand.word.trim().lowercase()
+                val tKey = cand.translation.trim().lowercase()
+                if (usedWords.add(wKey) && usedTrans.add(tKey)) {
+                    group.add(cand)
+                }
+            }
             TestQuestion(
                 id = "q_${index}_${card.id}",
                 card = card,
@@ -781,7 +832,7 @@ private fun buildTestQuestion(
                 prompt = "Match all ${group.size} English–Uzbek pairs",
                 subtitle = "Tap an English word, then its Uzbek translation",
                 expected = "Matched",
-                matchPairs = group.map { it.word to it.translation }
+                matchPairs = group.map { TestMatchPair(it.id, it.word, it.translation) }
             )
         }
     }

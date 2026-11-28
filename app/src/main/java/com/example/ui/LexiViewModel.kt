@@ -63,7 +63,10 @@ data class DashboardStats(
     val dueThisWeekCount: Int = 0,
     val weeklyActivity: List<DailyActivityPoint> = emptyList(),
     val monthlyActivity: List<DailyActivityPoint> = emptyList(),
-    val insights: List<String> = emptyList()
+    val insights: List<String> = emptyList(),
+    val wordOfTheDay: FlashcardEntity? = null,
+    val modeBreakdown: Map<StudyModeType, Pair<Int, Int>> = emptyMap(),
+    val weakestCards: List<FlashcardEntity> = emptyList()
 )
 
 data class LexiUiState(
@@ -335,6 +338,24 @@ class LexiViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun importDraftsAsNewSet(
+        title: String,
+        category: String,
+        drafts: List<ParsedCardDraft>,
+        onDone: (VocabSetEntity?) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val res = repository.importDraftsIntoNewSet(title, category, drafts)
+            res.onSuccess {
+                showToast("Imported \"${it.title}\" (${drafts.size} cards)")
+                onDone(it)
+            }.onFailure {
+                showToast(it.message ?: "Import failed")
+                onDone(null)
+            }
+        }
+    }
+
     fun restoreBackup(rawJson: String, replaceExisting: Boolean) {
         viewModelScope.launch {
             val res = repository.restoreFromBackupJson(rawJson, replaceExisting)
@@ -466,6 +487,24 @@ class LexiViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Word of the Day (deterministic per day)
+        val wotd = if (cards.isNotEmpty()) {
+            val idx = kotlin.math.abs(todayKey.hashCode()) % cards.size
+            cards[idx]
+        } else null
+
+        // Mode breakdown: Pair(total, correct)
+        val modeBreakdown = StudyModeType.entries.associateWith { mode ->
+            val modeLogs = logs.filter { it.mode == mode }
+            modeLogs.size to modeLogs.count { it.isCorrect }
+        }
+
+        // Weakest words (highest lapses or lowest ease among reviewed cards)
+        val weakestCards = cards
+            .filter { it.lapses > 0 || (it.reviewCount > 0 && it.easeFactor < 2.25) }
+            .sortedWith(compareByDescending<FlashcardEntity> { it.lapses }.thenBy { it.easeFactor })
+            .take(8)
+
         return DashboardStats(
             totalWords = cards.size,
             masteredWords = mastered,
@@ -486,7 +525,10 @@ class LexiViewModel(application: Application) : AndroidViewModel(application) {
             dueThisWeekCount = dueThisWeek,
             weeklyActivity = weekly,
             monthlyActivity = monthly,
-            insights = insights
+            insights = insights,
+            wordOfTheDay = wotd,
+            modeBreakdown = modeBreakdown,
+            weakestCards = weakestCards
         )
     }
 

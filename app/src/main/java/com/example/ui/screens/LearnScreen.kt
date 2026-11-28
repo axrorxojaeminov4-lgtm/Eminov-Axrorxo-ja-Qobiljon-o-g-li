@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -46,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.FlashcardEntity
@@ -346,6 +349,14 @@ fun LearnScreen(
                             label = { Text("Type the English word") },
                             singleLine = true,
                             enabled = feedbackCorrect == null,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    if (typedInput.isNotBlank() && feedbackCorrect == null) {
+                                        submitAnswer(typedInput)
+                                    }
+                                }
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("learn_type_input")
@@ -447,7 +458,11 @@ private fun buildLearnPrompt(
 
     return when (kind) {
         LearnQuestionKind.EN_TO_UZ_MC -> {
-            val distractors = distractorSource.map { it.translation }.distinct().shuffled().take(3)
+            val distractors = distractorSource.map { it.translation }
+                .filter { !it.equals(card.translation, ignoreCase = true) }
+                .distinctBy { it.lowercase() }
+                .shuffled()
+                .take(3)
             LearnPrompt(
                 card = card,
                 kind = kind,
@@ -458,7 +473,11 @@ private fun buildLearnPrompt(
             )
         }
         LearnQuestionKind.UZ_TO_EN_MC -> {
-            val distractors = distractorSource.map { it.word }.distinct().shuffled().take(3)
+            val distractors = distractorSource.map { it.word }
+                .filter { !it.equals(card.word, ignoreCase = true) }
+                .distinctBy { it.lowercase() }
+                .shuffled()
+                .take(3)
             LearnPrompt(
                 card = card,
                 kind = kind,
@@ -469,7 +488,11 @@ private fun buildLearnPrompt(
             )
         }
         LearnQuestionKind.LISTEN_IDENTIFY -> {
-            val distractors = distractorSource.map { it.translation }.distinct().shuffled().take(3)
+            val distractors = distractorSource.map { it.translation }
+                .filter { !it.equals(card.translation, ignoreCase = true) }
+                .distinctBy { it.lowercase() }
+                .shuffled()
+                .take(3)
             LearnPrompt(
                 card = card,
                 kind = kind,

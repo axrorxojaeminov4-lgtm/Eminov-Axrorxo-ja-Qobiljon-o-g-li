@@ -29,8 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
@@ -231,68 +231,64 @@ fun SetsScreen(
                     items(filteredSets, key = { it.id }) { set ->
                         val setCards = cardsBySet[set.id].orEmpty()
                         var menuOpen by remember { mutableStateOf(false) }
-                        Box {
-                            SetSummaryCard(
-                                set = set,
-                                cardCount = setCards.size,
-                                dueCount = setCards.count { it.status != CardStatus.NEW && it.nextReviewAt <= now },
-                                masteredCount = setCards.count { it.status == CardStatus.MASTERED },
-                                onClick = { onOpenSet(set.id) },
-                                onToggleFavorite = { onToggleFavorite(set.id) }
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 6.dp, end = 44.dp)
-                            ) {
-                                IconButton(
-                                    onClick = { menuOpen = true },
-                                    modifier = Modifier.testTag("set_menu_${set.id}")
-                                ) {
-                                    Icon(Icons.Rounded.MoreVert, contentDescription = "Set options")
-                                }
-                                DropdownMenu(
-                                    expanded = menuOpen,
-                                    onDismissRequest = { menuOpen = false }
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Edit / Rename") },
-                                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
-                                        onClick = {
-                                            menuOpen = false
-                                            editingSet = set
-                                            showSetEditor = true
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Duplicate") },
-                                        leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
-                                        onClick = {
-                                            menuOpen = false
-                                            onDuplicateSet(set.id)
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Move to Folder") },
-                                        leadingIcon = { Icon(Icons.Rounded.DriveFileMove, contentDescription = null) },
-                                        onClick = {
-                                            menuOpen = false
-                                            movingSet = set
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
-                                        leadingIcon = {
-                                            Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
-                                        },
-                                        onClick = {
-                                            menuOpen = false
-                                            deletingSet = set
-                                        }
-                                    )
+                        SetSummaryCard(
+                            set = set,
+                            cardCount = setCards.size,
+                            dueCount = setCards.count { it.status != CardStatus.NEW && it.nextReviewAt <= now },
+                            masteredCount = setCards.count { it.status == CardStatus.MASTERED },
+                            onClick = { onOpenSet(set.id) },
+                            onToggleFavorite = { onToggleFavorite(set.id) },
+                            trailingActions = {
+                                Box {
+                                    IconButton(
+                                        onClick = { menuOpen = true },
+                                        modifier = Modifier.testTag("set_menu_${set.id}")
+                                    ) {
+                                        Icon(Icons.Rounded.MoreVert, contentDescription = "Set options")
+                                    }
+                                    DropdownMenu(
+                                        expanded = menuOpen,
+                                        onDismissRequest = { menuOpen = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Edit / Rename") },
+                                            leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                editingSet = set
+                                                showSetEditor = true
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Duplicate") },
+                                            leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                onDuplicateSet(set.id)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Move to Folder") },
+                                            leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                movingSet = set
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Delete", color = MaterialTheme.colorScheme.error) },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                            },
+                                            onClick = {
+                                                menuOpen = false
+                                                deletingSet = set
+                                            }
+                                        )
+                                    }
                                 }
                             }
-                        }
+                        )
                     }
                 }
             }

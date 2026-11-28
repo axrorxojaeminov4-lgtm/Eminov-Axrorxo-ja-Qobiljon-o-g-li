@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,10 +32,13 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -44,14 +49,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +83,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.example.data.model.CardStatus
 import com.example.data.model.FlashcardEntity
 import com.example.data.model.SrsRating
 import com.example.data.srs.SrsEngine
@@ -92,6 +97,8 @@ private enum class StudyQueueMode(val label: String) {
     SMART_SRS("SRS Queue"),
     DUE_ONLY("Due Only"),
     NEW_ONLY("New Only"),
+    DIFFICULT("Difficult"),
+    FAVORITES("Favorites"),
     ALL_CARDS("All Cards")
 }
 
@@ -101,13 +108,17 @@ fun StudyScreen(
     onSelectSet: (String?) -> Unit,
     onRateCard: (FlashcardEntity, SrsRating, Long) -> Unit,
     onToggleFavorite: (FlashcardEntity) -> Unit,
-    onSpeak: (String, Boolean) -> Unit
+    onSpeak: (String, Boolean) -> Unit,
+    onToggleAutoSpeak: (Boolean) -> Unit = {},
+    onUpsertCard: (FlashcardEntity) -> Unit = {}
 ) {
     var queueMode by remember { mutableStateOf(StudyQueueMode.SMART_SRS) }
     var showDefinition by remember { mutableStateOf(true) }
     var showExample by remember { mutableStateOf(true) }
+    var reverseOrder by remember { mutableStateOf(false) }
     var sessionSeed by remember { mutableIntStateOf(0) }
     var isShuffled by remember { mutableStateOf(false) }
+    var quickEditingCard by remember { mutableStateOf<FlashcardEntity?>(null) }
 
     val poolCards = remember(state.cards, state.selectedSetIdForMode) {
         if (state.selectedSetIdForMode == null) state.cards
@@ -131,6 +142,10 @@ fun StudyScreen(
             StudyQueueMode.SMART_SRS -> queues.combinedQueue.ifEmpty { poolCards }
             StudyQueueMode.DUE_ONLY -> queues.dueReviews
             StudyQueueMode.NEW_ONLY -> queues.newCards
+            StudyQueueMode.DIFFICULT -> poolCards.filter {
+                it.lapses > 0 || (it.reviewCount > 0 && it.easeFactor < 2.15)
+            }
+            StudyQueueMode.FAVORITES -> poolCards.filter { it.isFavorite }
             StudyQueueMode.ALL_CARDS -> poolCards
         }
         sessionQueue.clear()
@@ -143,6 +158,17 @@ fun StudyScreen(
 
     val currentCard = sessionQueue.getOrNull(currentIndex)?.let { qCard ->
         state.cards.firstOrNull { it.id == qCard.id } ?: qCard
+    }
+
+    LaunchedEffect(currentCard?.id, currentIndex, isFlipped, state.settings.autoSpeakInStudy, reverseOrder) {
+        val card = currentCard ?: return@LaunchedEffect
+        if (state.settings.autoSpeakInStudy) {
+            if (!reverseOrder && !isFlipped) {
+                onSpeak(card.word, false)
+            } else if (reverseOrder && isFlipped) {
+                onSpeak(card.word, false)
+            }
+        }
     }
 
     val focusRequester = remember { FocusRequester() }
@@ -229,7 +255,7 @@ fun StudyScreen(
                 onSelectSet = onSelectSet
             )
 
-            // Queue mode + Controls row
+            // Queue mode + Direction + Auto-speak row
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -244,6 +270,24 @@ fun StudyScreen(
                         label = { Text(m.label) }
                     )
                 }
+                FilterChip(
+                    selected = reverseOrder,
+                    onClick = { reverseOrder = !reverseOrder },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text(if (reverseOrder) "UZ → EN" else "EN → UZ") },
+                    modifier = Modifier.testTag("study_reverse_chip")
+                )
+                FilterChip(
+                    selected = state.settings.autoSpeakInStudy,
+                    onClick = { onToggleAutoSpeak(!state.settings.autoSpeakInStudy) },
+                    leadingIcon = {
+                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text("Auto-Speak") },
+                    modifier = Modifier.testTag("study_autospeak_chip")
+                )
             }
 
             Row(
@@ -371,7 +415,7 @@ fun StudyScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(340.dp)
+                        .heightIn(min = 310.dp, max = 390.dp)
                         .offset { IntOffset(dragOffsetX.roundToInt(), 0) }
                         .graphicsLayer {
                             rotationY = rotation
@@ -405,10 +449,11 @@ fun StudyScreen(
                     elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
                 ) {
                     if (rotation <= 90f) {
-                        // FRONT SIDE (English)
+                        // FRONT SIDE
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 310.dp)
                                 .padding(20.dp)
                         ) {
                             Row(
@@ -428,10 +473,18 @@ fun StudyScreen(
                                     )
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    SpeakButtonRow(
-                                        onSpeakNormal = { onSpeak(currentCard.word, false) },
-                                        onSpeakSlow = { onSpeak(currentCard.word, true) }
-                                    )
+                                    if (!reverseOrder) {
+                                        SpeakButtonRow(
+                                            onSpeakNormal = { onSpeak(currentCard.word, false) },
+                                            onSpeakSlow = { onSpeak(currentCard.word, true) }
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { quickEditingCard = currentCard },
+                                        modifier = Modifier.testTag("study_edit_card_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Edit, contentDescription = "Quick edit card")
+                                    }
                                     IconButton(
                                         onClick = { onToggleFavorite(currentCard) },
                                         modifier = Modifier.testTag("study_favorite_btn")
@@ -450,12 +503,12 @@ fun StudyScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
-                                    text = currentCard.word,
+                                    text = if (reverseOrder) currentCard.translation else currentCard.word,
                                     style = MaterialTheme.typography.displaySmall,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center
                                 )
-                                if (currentCard.pronunciation.isNotBlank()) {
+                                if (!reverseOrder && currentCard.pronunciation.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(6.dp))
                                     Text(
                                         text = currentCard.pronunciation,
@@ -463,7 +516,7 @@ fun StudyScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (showDefinition && currentCard.definition.isNotBlank()) {
+                                if (showDefinition && currentCard.definition.isNotBlank() && !reverseOrder) {
                                     Spacer(modifier = Modifier.height(14.dp))
                                     Text(
                                         text = currentCard.definition,
@@ -482,10 +535,11 @@ fun StudyScreen(
                             )
                         }
                     } else {
-                        // BACK SIDE (Uzbek + Example + Synonyms) - counter-rotate text!
+                        // BACK SIDE - counter-rotate text!
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 310.dp)
                                 .graphicsLayer { rotationY = 180f }
                                 .padding(20.dp)
                         ) {
@@ -495,18 +549,27 @@ fun StudyScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = currentCard.word,
+                                    text = if (reverseOrder) currentCard.translation else currentCard.word,
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (currentCard.example.isNotBlank()) {
-                                    OutlinedButton(
-                                        onClick = { onSpeak(currentCard.example, false) },
-                                        modifier = Modifier.testTag("study_speak_example")
-                                    ) {
-                                        Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Example")
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (reverseOrder) {
+                                        SpeakButtonRow(
+                                            onSpeakNormal = { onSpeak(currentCard.word, false) },
+                                            onSpeakSlow = { onSpeak(currentCard.word, true) },
+                                            compact = true
+                                        )
+                                    }
+                                    if (currentCard.example.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = { onSpeak(currentCard.example, false) },
+                                            modifier = Modifier.testTag("study_speak_example")
+                                        ) {
+                                            Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Example")
+                                        }
                                     }
                                 }
                             }
@@ -514,16 +577,25 @@ fun StudyScreen(
                             Column(
                                 modifier = Modifier
                                     .align(Alignment.Center)
+                                    .padding(top = 36.dp)
                                     .verticalScroll(rememberScrollState()),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
-                                    text = currentCard.translation,
+                                    text = if (reverseOrder) currentCard.word else currentCard.translation,
                                     style = MaterialTheme.typography.headlineLarge,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center
                                 )
+                                if (reverseOrder && currentCard.pronunciation.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = currentCard.pronunciation,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                                 if (showDefinition && currentCard.definition.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Text(
@@ -563,7 +635,26 @@ fun StudyScreen(
                                     Text(
                                         text = "Synonyms: ${currentCard.synonyms.joinToString(", ")}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.secondary
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                if (currentCard.antonyms.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Antonyms: ${currentCard.antonyms.joinToString(", ")}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                if (currentCard.notes.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "Note: ${currentCard.notes}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
                                     )
                                 }
                             }
@@ -652,6 +743,68 @@ fun StudyScreen(
                 }
             }
         }
+    }
+
+    quickEditingCard?.let { cardToEdit ->
+        var editWord by remember(cardToEdit.id) { mutableStateOf(cardToEdit.word) }
+        var editTrans by remember(cardToEdit.id) { mutableStateOf(cardToEdit.translation) }
+        var editExample by remember(cardToEdit.id) { mutableStateOf(cardToEdit.example) }
+        var editNotes by remember(cardToEdit.id) { mutableStateOf(cardToEdit.notes) }
+        AlertDialog(
+            onDismissRequest = { quickEditingCard = null },
+            title = { Text("Quick Edit Flashcard") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editWord,
+                        onValueChange = { editWord = it },
+                        label = { Text("Word") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editTrans,
+                        onValueChange = { editTrans = it },
+                        label = { Text("Translation") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editExample,
+                        onValueChange = { editExample = it },
+                        label = { Text("Example") },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editNotes,
+                        onValueChange = { editNotes = it },
+                        label = { Text("Notes") },
+                        maxLines = 2,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpsertCard(
+                            cardToEdit.copy(
+                                word = editWord.trim(),
+                                translation = editTrans.trim(),
+                                example = editExample.trim(),
+                                notes = editNotes.trim()
+                            )
+                        )
+                        quickEditingCard = null
+                    },
+                    enabled = editWord.isNotBlank() && editTrans.isNotBlank()
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { quickEditingCard = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 

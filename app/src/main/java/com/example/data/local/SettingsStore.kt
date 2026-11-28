@@ -33,6 +33,7 @@ class SettingsStore(private val context: Context) {
         val TTS_SPEED = floatPreferencesKey("tts_speed")
         val TTS_VOICE = stringPreferencesKey("tts_voice_name")
         val SPELLING_TOLERANCE = intPreferencesKey("spelling_tolerance")
+        val AUTO_SPEAK_STUDY = booleanPreferencesKey("auto_speak_study")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val PREFERRED_CATEGORIES = stringPreferencesKey("preferred_categories")
         val CUSTOM_CATEGORIES = stringPreferencesKey("custom_categories")
@@ -58,6 +59,7 @@ class SettingsStore(private val context: Context) {
             ttsSpeed = prefs[Keys.TTS_SPEED] ?: 1.0f,
             ttsVoiceName = prefs[Keys.TTS_VOICE] ?: "",
             spellingTolerance = prefs[Keys.SPELLING_TOLERANCE] ?: 1,
+            autoSpeakInStudy = prefs[Keys.AUTO_SPEAK_STUDY] ?: false,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
             preferredCategories = decodeCsvList(prefs[Keys.PREFERRED_CATEGORIES]),
             customCategories = decodeCsvList(prefs[Keys.CUSTOM_CATEGORIES])
@@ -92,6 +94,7 @@ class SettingsStore(private val context: Context) {
                 ttsSpeed = prefs[Keys.TTS_SPEED] ?: 1.0f,
                 ttsVoiceName = prefs[Keys.TTS_VOICE] ?: "",
                 spellingTolerance = prefs[Keys.SPELLING_TOLERANCE] ?: 1,
+                autoSpeakInStudy = prefs[Keys.AUTO_SPEAK_STUDY] ?: false,
                 onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
                 preferredCategories = decodeCsvList(prefs[Keys.PREFERRED_CATEGORIES]),
                 customCategories = decodeCsvList(prefs[Keys.CUSTOM_CATEGORIES])
@@ -110,6 +113,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.TTS_SPEED] = updated.ttsSpeed
             prefs[Keys.TTS_VOICE] = updated.ttsVoiceName
             prefs[Keys.SPELLING_TOLERANCE] = updated.spellingTolerance
+            prefs[Keys.AUTO_SPEAK_STUDY] = updated.autoSpeakInStudy
             prefs[Keys.ONBOARDING_COMPLETED] = updated.onboardingCompleted
             prefs[Keys.PREFERRED_CATEGORIES] = updated.preferredCategories.joinToString("|")
             prefs[Keys.CUSTOM_CATEGORIES] = updated.customCategories.joinToString("|")

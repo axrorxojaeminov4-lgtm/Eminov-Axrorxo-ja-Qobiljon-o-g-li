@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,7 +25,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -48,7 +45,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -60,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -69,10 +64,12 @@ import com.example.R
 import com.example.data.model.CardStatus
 import com.example.data.model.DefaultLibraryCategories
 import com.example.data.model.FolderEntity
+import com.example.data.model.ParsedCardDraft
 import com.example.data.model.VocabSetEntity
 import com.example.ui.LexiUiState
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.SetSummaryCard
+import com.example.ui.components.SmartLibraryImportDialog
 import com.example.ui.theme.CoverColors
 import com.example.ui.theme.parseHexColor
 
@@ -82,7 +79,7 @@ fun LibraryScreen(
     onOpenSet: (String) -> Unit,
     onToggleFavorite: (String) -> Unit,
     onAddCustomCategory: (String) -> Unit,
-    onImportRawIntoSet: (title: String, category: String, raw: String, (VocabSetEntity?) -> Unit) -> Unit
+    onImportDraftsIntoSet: (title: String, category: String, drafts: List<ParsedCardDraft>, (VocabSetEntity?) -> Unit) -> Unit
 ) {
     val allCategories = remember(state.settings.customCategories) {
         (DefaultLibraryCategories + state.settings.customCategories).distinct()
@@ -317,101 +314,17 @@ fun LibraryScreen(
     }
 
     if (showImportDialog) {
-        ImportVocabularyDialog(
+        SmartLibraryImportDialog(
             categories = allCategories,
             onDismiss = { showImportDialog = false },
-            onImport = { title, cat, raw ->
-                onImportRawIntoSet(title, cat, raw) { created ->
+            onImportDrafts = { title, cat, drafts ->
+                onImportDraftsIntoSet(title, cat, drafts) { created ->
                     showImportDialog = false
                     if (created != null) onOpenSet(created.id)
                 }
             }
         )
     }
-}
-
-@Composable
-fun ImportVocabularyDialog(
-    categories: List<String>,
-    onDismiss: () -> Unit,
-    onImport: (title: String, category: String, raw: String) -> Unit
-) {
-    val context = LocalContext.current
-    var title by remember { mutableStateOf("Imported Vocabulary") }
-    var category by remember { mutableStateOf(categories.firstOrNull() ?: "General English") }
-    var rawText by remember { mutableStateOf("") }
-
-    val openFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            val content = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            if (!content.isNullOrBlank()) {
-                rawText = content
-            }
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Import Vocabulary (CSV / TSV / TXT / JSON)") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { openFileLauncher.launch(arrayOf("*/*")) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.FileUpload, contentDescription = null)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Pick File (.csv, .tsv, .txt, .json)")
-                }
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("New Set Title") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    categories.take(10).forEach { cat ->
-                        FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(cat) }
-                        )
-                    }
-                }
-                OutlinedTextField(
-                    value = rawText,
-                    onValueChange = { rawText = it },
-                    label = { Text("Or paste TSV / CSV / 'word — translation' / JSON") },
-                    minLines = 6,
-                    maxLines = 10,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("import_raw_text_input")
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onImport(title, category, rawText) },
-                enabled = rawText.isNotBlank(),
-                modifier = Modifier.testTag("import_confirm_btn")
-            ) {
-                Text("Import")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)

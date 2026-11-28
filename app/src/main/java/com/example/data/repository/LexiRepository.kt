@@ -159,8 +159,11 @@ class LexiRepository(
                 definition = d.definition.trim(),
                 example = d.example.trim(),
                 exampleTranslation = d.exampleTranslation.trim(),
+                synonyms = d.synonyms,
+                antonyms = d.antonyms,
                 partOfSpeech = d.partOfSpeech.trim(),
                 pronunciation = d.pronunciation.trim(),
+                notes = d.notes.trim(),
                 createdAt = now + idx
             )
         }
@@ -283,12 +286,31 @@ class LexiRepository(
         if (payload.sets.isNotEmpty()) dao.insertSets(payload.sets)
         if (payload.cards.isNotEmpty()) dao.insertCards(payload.cards)
         if (payload.logs.isNotEmpty()) dao.insertStudyLogs(payload.logs)
+        if (replaceExisting && payload.settings != null) {
+            settingsStore.updateSettings { payload.settings.copy(onboardingCompleted = true) }
+        }
         return Result.success(payload.cards.size)
     }
 
+    suspend fun importDraftsIntoNewSet(
+        title: String,
+        category: String,
+        drafts: List<ParsedCardDraft>
+    ): Result<VocabSetEntity> {
+        val valid = drafts.filter { it.word.isNotBlank() && it.translation.isNotBlank() }
+        if (valid.isEmpty()) {
+            return Result.failure(IllegalArgumentException("No valid vocabulary cards to import."))
+        }
+        val set = createSet(
+            title = title.trim().ifBlank { "Imported Vocabulary" },
+            category = category.trim().ifBlank { "General English" }
+        )
+        addBulkCards(set.id, valid)
+        return Result.success(set)
+    }
+
     suspend fun importRawIntoNewSet(title: String, category: String, rawText: String): Result<VocabSetEntity> {
-        // Check if JSON backup/set export
-        val trimmed = rawText.trim()
+        val trimmed = ImportExportParser.normalizeRawText(rawText)
         if (trimmed.startsWith("{") && trimmed.contains("\"sets\"")) {
             val res = restoreFromBackupJson(trimmed, replaceExisting = false)
             return if (res.isSuccess) {
@@ -299,12 +321,12 @@ class LexiRepository(
                 Result.failure(res.exceptionOrNull() ?: Exception("Import failed"))
             }
         }
-        val drafts = ImportExportParser.parseBulkText(rawText)
-        if (drafts.isEmpty()) {
-            return Result.failure(IllegalArgumentException("No valid word pairs detected. Use Tab, CSV, or 'English — Uzbek'."))
+        val report = ImportExportParser.parseBulkDetailed(trimmed, deduplicate = true)
+        if (report.drafts.isEmpty()) {
+            return Result.failure(IllegalArgumentException("No valid word pairs detected. Use CSV, TSV, JSON, or 'Word — Translation'."))
         }
-        val set = createSet(title = title.ifBlank { "Imported Set" }, category = category)
-        addBulkCards(set.id, drafts)
+        val set = createSet(title = title.trim().ifBlank { "Imported Set" }, category = category)
+        addBulkCards(set.id, report.drafts)
         return Result.success(set)
     }
 

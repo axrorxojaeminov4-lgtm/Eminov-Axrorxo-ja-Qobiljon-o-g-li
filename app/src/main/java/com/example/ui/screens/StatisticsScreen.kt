@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,22 +28,32 @@ import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.ui.AppStrings
 import com.example.ui.LexiUiState
 import com.example.ui.components.MasteryDistributionBar
 import com.example.ui.components.MonthlyActivityChart
+import com.example.ui.components.SpeakButtonRow
 import com.example.ui.components.StatMetricCard
 import com.example.ui.components.WeeklyBarChart
 import com.example.ui.theme.LocalSemanticColors
+import java.util.Locale
 
 @Composable
-fun StatisticsScreen(state: LexiUiState) {
+fun StatisticsScreen(
+    state: LexiUiState,
+    onOpenSet: (String) -> Unit = {},
+    onSpeak: (String, Boolean) -> Unit = { _, _ -> }
+) {
     val stats = state.stats
     val semantic = LocalSemanticColors.current
 
@@ -55,7 +66,10 @@ fun StatisticsScreen(state: LexiUiState) {
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Text("Learning Statistics", style = MaterialTheme.typography.headlineLarge)
+                Text(
+                    text = AppStrings.label(state.settings.language, "stats_title"),
+                    style = MaterialTheme.typography.headlineLarge
+                )
                 Text(
                     text = "Local offline analytics across all study modes.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -168,7 +182,7 @@ fun StatisticsScreen(state: LexiUiState) {
                     ) {
                         StatMetricCard(
                             title = "Avg Response",
-                            value = if (stats.avgResponseSeconds > 0) String.format("%.1fs", stats.avgResponseSeconds) else "—",
+                            value = if (stats.avgResponseSeconds > 0) String.format(Locale.US, "%.1fs", stats.avgResponseSeconds) else "—",
                             subtitle = "Per flashcard",
                             icon = Icons.Rounded.Speed,
                             accentColor = MaterialTheme.colorScheme.primary,
@@ -228,6 +242,105 @@ fun StatisticsScreen(state: LexiUiState) {
                         Text("Monthly Activity (Last 30 Days)", style = MaterialTheme.typography.titleLarge)
                         Spacer(modifier = Modifier.height(12.dp))
                         MonthlyActivityChart(points = stats.monthlyActivity)
+                    }
+                }
+            }
+
+            // Performance by Mode
+            val activeModes = stats.modeBreakdown.entries.filter { it.value.first > 0 }
+            if (activeModes.isNotEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text("Performance by Mode", style = MaterialTheme.typography.titleLarge)
+                            activeModes.forEach { (mode, counts) ->
+                                val total = counts.first.coerceAtLeast(1)
+                                val correct = counts.second
+                                val pct = (correct * 100) / total
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = mode.name.lowercase().replaceFirstChar { it.uppercase() },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "$pct% ($correct / $total)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { correct.toFloat() / total.toFloat() },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Weakest Words
+            if (stats.weakestCards.isNotEmpty()) {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("Weakest Words to Review", style = MaterialTheme.typography.titleLarge)
+                            stats.weakestCards.forEach { card ->
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable { onOpenSet(card.setId) },
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${card.word} — ${card.translation}",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = "Lapses: ${card.lapses} • Ease: ${String.format(Locale.US, "%.2f", card.easeFactor)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = semantic.warning
+                                            )
+                                        }
+                                        SpeakButtonRow(
+                                            onSpeakNormal = { onSpeak(card.word, false) },
+                                            onSpeakSlow = { onSpeak(card.word, true) },
+                                            compact = true
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

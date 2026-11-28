@@ -278,7 +278,8 @@ fun LexiApp(viewModel: LexiViewModel) {
                                     viewModel.updateSettings { it.copy(dailyGoal = g, newCardsPerDay = g) }
                                 },
                                 onToggleFavoriteSet = { viewModel.toggleSetFavorite(it) },
-                                onStartStudyWithSet = { launchModeWithSet("study", it) }
+                                onStartStudyWithSet = { launchModeWithSet("study", it) },
+                                onSpeak = { txt, slow -> viewModel.speak(txt, slow) }
                             )
                         }
                         composable("sets") {
@@ -320,7 +321,11 @@ fun LexiApp(viewModel: LexiViewModel) {
                                 onSelectSet = { viewModel.selectSetForMode(it) },
                                 onRateCard = { card, rating, ms -> viewModel.rateStudyCard(card, rating, ms) },
                                 onToggleFavorite = { viewModel.toggleCardFavorite(it) },
-                                onSpeak = { txt, slow -> viewModel.speak(txt, slow) }
+                                onSpeak = { txt, slow -> viewModel.speak(txt, slow) },
+                                onToggleAutoSpeak = { enabled ->
+                                    viewModel.updateSettings { it.copy(autoSpeakInStudy = enabled) }
+                                },
+                                onUpsertCard = { viewModel.upsertCard(it) }
                             )
                         }
                         composable("learn") {
@@ -368,13 +373,17 @@ fun LexiApp(viewModel: LexiViewModel) {
                                 onOpenSet = { navController.navigate("set_detail/$it") },
                                 onToggleFavorite = { viewModel.toggleSetFavorite(it) },
                                 onAddCustomCategory = { viewModel.addCustomCategory(it) },
-                                onImportRawIntoSet = { title, cat, raw, cb ->
-                                    viewModel.importTextAsNewSet(title, cat, raw, cb)
+                                onImportDraftsIntoSet = { title, cat, drafts, cb ->
+                                    viewModel.importDraftsAsNewSet(title, cat, drafts, cb)
                                 }
                             )
                         }
                         composable("statistics") {
-                            StatisticsScreen(state = state)
+                            StatisticsScreen(
+                                state = state,
+                                onOpenSet = { navController.navigate("set_detail/$it") },
+                                onSpeak = { txt, slow -> viewModel.speak(txt, slow) }
+                            )
                         }
                         composable("folders") {
                             FoldersScreen(

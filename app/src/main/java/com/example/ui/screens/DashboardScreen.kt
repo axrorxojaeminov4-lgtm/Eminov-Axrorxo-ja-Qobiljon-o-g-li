@@ -53,9 +53,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +63,7 @@ import com.example.data.model.CardStatus
 import com.example.ui.AppStrings
 import com.example.ui.LexiUiState
 import com.example.ui.components.SetSummaryCard
+import com.example.ui.components.SpeakButtonRow
 import com.example.ui.components.StatMetricCard
 import com.example.ui.components.WeeklyBarChart
 import com.example.ui.theme.LocalSemanticColors
@@ -76,7 +77,8 @@ fun DashboardScreen(
     onOpenSearch: () -> Unit,
     onSelectDailyGoal: (Int) -> Unit,
     onToggleFavoriteSet: (String) -> Unit,
-    onStartStudyWithSet: (String?) -> Unit
+    onStartStudyWithSet: (String?) -> Unit,
+    onSpeak: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     val stats = state.stats
     val lang = state.settings.language
@@ -160,7 +162,7 @@ fun DashboardScreen(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Search English words, Uzbek translations, tags...",
+                            text = AppStrings.label(lang, "search_hint"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -258,19 +260,108 @@ fun DashboardScreen(
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null)
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Continue Studying")
+                                Text(AppStrings.label(lang, "continue_study"))
                             }
                             OutlinedButton(
                                 onClick = { onStartStudyWithSet(null) },
                                 modifier = Modifier.testTag("btn_review_due")
                             ) {
-                                Text("Review Due (${stats.dueForReviewCount})")
+                                Text("${AppStrings.label(lang, "review_due")} (${stats.dueForReviewCount})")
                             }
                             OutlinedButton(
                                 onClick = { onNavigate("learn") },
                                 modifier = Modifier.testTag("btn_learn_new")
                             ) {
-                                Text("Learn New (${stats.newWordsAvailable})")
+                                Text("${AppStrings.label(lang, "learn_new")} (${stats.newWordsAvailable})")
+                            }
+                            if (stats.difficultWords > 0) {
+                                OutlinedButton(
+                                    onClick = { onStartStudyWithSet(null) },
+                                    modifier = Modifier.testTag("btn_practice_difficult")
+                                ) {
+                                    Text("${AppStrings.label(lang, "practice_difficult")} (${stats.difficultWords})")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Word of the Day
+            stats.wordOfTheDay?.let { wotd ->
+                item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable { onOpenSet(wotd.setId) }
+                            .testTag("dashboard_word_of_day"),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text(
+                                        text = AppStrings.label(lang, "word_of_day"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                                SpeakButtonRow(
+                                    onSpeakNormal = { onSpeak(wotd.word, false) },
+                                    onSpeakSlow = { onSpeak(wotd.word, true) },
+                                    compact = true
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = wotd.word,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (wotd.partOfSpeech.isNotBlank()) {
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = wotd.partOfSpeech,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (wotd.pronunciation.isNotBlank()) {
+                                Text(
+                                    text = wotd.pronunciation,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = wotd.translation,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            if (wotd.example.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "\"${wotd.example}\"",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontStyle = FontStyle.Italic,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -285,7 +376,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         StatMetricCard(
-                            title = "Total Learned",
+                            title = AppStrings.label(lang, "total_learned"),
                             value = "${stats.masteredWords + stats.learningWords}",
                             subtitle = "${stats.masteredWords} mastered",
                             icon = Icons.Rounded.CheckCircle,
@@ -293,7 +384,7 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         StatMetricCard(
-                            title = "Due for Review",
+                            title = AppStrings.label(lang, "due_review"),
                             value = "${stats.dueForReviewCount}",
                             subtitle = "SRS queue ready",
                             icon = Icons.Rounded.Schedule,
@@ -306,7 +397,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         StatMetricCard(
-                            title = "New Words",
+                            title = AppStrings.label(lang, "new_words"),
                             value = "${stats.newWordsAvailable}",
                             subtitle = "Across ${state.sets.size} sets",
                             icon = Icons.Rounded.AutoAwesome,
@@ -314,7 +405,7 @@ fun DashboardScreen(
                             modifier = Modifier.weight(1f)
                         )
                         StatMetricCard(
-                            title = "Accuracy",
+                            title = AppStrings.label(lang, "accuracy"),
                             value = "${stats.accuracyPercent}%",
                             subtitle = "${stats.totalReviewsCompleted} reviews",
                             icon = Icons.Rounded.School,
@@ -328,7 +419,7 @@ fun DashboardScreen(
             // Quick Actions (Study, Learn, Test, Match, Writing)
             item {
                 Text(
-                    text = "Practice Modes",
+                    text = AppStrings.label(lang, "practice_modes"),
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
@@ -368,11 +459,11 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Weekly Activity",
+                                text = AppStrings.label(lang, "weekly_activity"),
                                 style = MaterialTheme.typography.titleLarge
                             )
                             TextButton(onClick = { onNavigate("statistics") }) {
-                                Text("Full Stats")
+                                Text(AppStrings.label(lang, "full_stats"))
                             }
                         }
                         Spacer(modifier = Modifier.height(10.dp))
@@ -389,11 +480,11 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Recently Studied Sets",
+                        text = AppStrings.label(lang, "recent_sets"),
                         style = MaterialTheme.typography.titleLarge
                     )
                     TextButton(onClick = { onNavigate("sets") }) {
-                        Text("All Sets")
+                        Text(AppStrings.label(lang, "all_sets"))
                     }
                 }
             }

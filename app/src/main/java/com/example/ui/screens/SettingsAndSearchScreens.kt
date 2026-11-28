@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.AppLanguage
 import com.example.data.model.ThemeMode
 import com.example.data.model.UserSettings
+import com.example.ui.AppStrings
 import com.example.ui.LexiUiState
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.SpeakButtonRow
@@ -126,7 +127,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Text("Settings", style = MaterialTheme.typography.headlineLarge)
+                Text(AppStrings.label(s.language, "settings_title"), style = MaterialTheme.typography.headlineLarge)
             }
 
             // Appearance & Language
@@ -287,6 +288,18 @@ fun SettingsScreen(
                     }
                     OutlinedButton(onClick = { onSpeakSample("Nevertheless, practice builds mastery.", false) }) {
                         Text("Test Voice Pronunciation")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Auto-Speak Flashcards in Study", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = s.autoSpeakInStudy,
+                            onCheckedChange = { v -> onUpdateSettings { it.copy(autoSpeakInStudy = v) } },
+                            modifier = Modifier.testTag("settings_autospeak_switch")
+                        )
                     }
                 }
             }

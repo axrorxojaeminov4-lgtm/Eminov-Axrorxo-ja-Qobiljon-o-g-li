@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SlowMotionVideo
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -52,10 +55,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.model.FlashcardEntity
@@ -66,6 +69,7 @@ import com.example.ui.components.SetSelectorChipRow
 import com.example.ui.theme.LocalSemanticColors
 import com.example.util.ImportExportParser
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 private enum class MatchDifficulty(val label: String, val pairs: Int) {
     EASY("Easy (4)", 4),
@@ -109,7 +113,17 @@ fun MatchGameScreen(
     var isFinished by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.selectedSetIdForMode, difficulty, roundSeed, pool.size) {
-        val chosen = pool.shuffled().take(difficulty.pairs)
+        val chosen = mutableListOf<FlashcardEntity>()
+        val usedWords = mutableSetOf<String>()
+        val usedTranslations = mutableSetOf<String>()
+        for (card in pool.shuffled()) {
+            if (chosen.size >= difficulty.pairs) break
+            val wKey = card.word.trim().lowercase()
+            val tKey = card.translation.trim().lowercase()
+            if (usedWords.add(wKey) && usedTranslations.add(tKey)) {
+                chosen.add(card)
+            }
+        }
         val newTiles = chosen.flatMap { c ->
             listOf(
                 MatchTile("en_${c.id}", c.id, c.word, isEnglish = true),
@@ -246,7 +260,7 @@ fun MatchGameScreen(
                         Icon(Icons.Rounded.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = String.format("%.1fs", elapsedMs / 1000.0),
+                            text = String.format(Locale.US, "%.1fs", elapsedMs / 1000.0),
                             style = MaterialTheme.typography.titleMedium
                         )
                     }
@@ -292,7 +306,7 @@ fun MatchGameScreen(
                         Text("All Pairs Matched!", style = MaterialTheme.typography.headlineMedium)
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Time: ${String.format("%.1fs", elapsedMs / 1000.0)} • Final Score: $score",
+                            text = "Time: ${String.format(Locale.US, "%.1fs", elapsedMs / 1000.0)} • Final Score: $score",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -547,6 +561,25 @@ fun WritingPracticeScreen(
                                 textAlign = TextAlign.Center
                             )
                         }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { onSpeak(currentCard.word, false) },
+                                modifier = Modifier.testTag("writing_listen_btn")
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Dictation")
+                            }
+                            OutlinedButton(
+                                onClick = { onSpeak(currentCard.word, true) },
+                                modifier = Modifier.testTag("writing_listen_slow_btn")
+                            ) {
+                                Icon(Icons.Rounded.SlowMotionVideo, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Slow")
+                            }
+                        }
                         if (hintRevealedCount > 0) {
                             Spacer(modifier = Modifier.height(8.dp))
                             val prefix = currentCard.word.take(hintRevealedCount)
@@ -571,6 +604,12 @@ fun WritingPracticeScreen(
                     label = { Text("English word") },
                     singleLine = true,
                     enabled = resultCorrect == null,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            if (typedAnswer.isNotBlank() && resultCorrect == null) checkAnswer()
+                        }
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("writing_input")

@@ -132,6 +132,7 @@ data class UserSettings(
     val ttsSpeed: Float = 1.0f,
     val ttsVoiceName: String = "",
     val spellingTolerance: Int = 1,
+    val autoSpeakInStudy: Boolean = false,
     val onboardingCompleted: Boolean = false,
     val preferredCategories: List<String> = emptyList(),
     val customCategories: List<String> = emptyList()
@@ -144,7 +145,10 @@ data class ParsedCardDraft(
     val example: String = "",
     val exampleTranslation: String = "",
     val partOfSpeech: String = "",
-    val pronunciation: String = ""
+    val pronunciation: String = "",
+    val synonyms: List<String> = emptyList(),
+    val antonyms: List<String> = emptyList(),
+    val notes: String = ""
 )
 
 val DefaultLibraryCategories = listOf(

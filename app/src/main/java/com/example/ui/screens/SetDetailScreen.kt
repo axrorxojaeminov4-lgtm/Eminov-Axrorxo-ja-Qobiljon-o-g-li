@@ -24,12 +24,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.Add
@@ -37,14 +37,13 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,14 +57,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -78,11 +75,26 @@ import com.example.data.model.FlashcardEntity
 import com.example.data.model.ParsedCardDraft
 import com.example.ui.LexiUiState
 import com.example.ui.components.EmptyStateView
+import com.example.ui.components.SmartBulkAddDialog
 import com.example.ui.components.SpeakButtonRow
 import com.example.ui.theme.LocalSemanticColors
 import com.example.ui.theme.parseHexColor
-import com.example.util.ImportExportParser
 import kotlinx.coroutines.launch
+
+private enum class CardFilterOption(val label: String) {
+    ALL("All"),
+    NEW("New"),
+    LEARNING("Learning"),
+    MASTERED("Mastered"),
+    DIFFICULT("Difficult"),
+    FAVORITES("Favorites")
+}
+
+private enum class CardSortOption(val label: String) {
+    DEFAULT("Order"),
+    AZ("A–Z"),
+    MOST_MISSED("Most Missed")
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -104,6 +116,8 @@ fun SetDetailScreen(
     val set = state.sets.firstOrNull { it.id == setId }
     val cards = remember(state.cards, setId) { state.cards.filter { it.setId == setId } }
     var searchQuery by remember { mutableStateOf("") }
+    var cardFilter by remember { mutableStateOf(CardFilterOption.ALL) }
+    var cardSort by remember { mutableStateOf(CardSortOption.DEFAULT) }
     var showCardDialog by remember { mutableStateOf(false) }
     var editingCard by remember { mutableStateOf<FlashcardEntity?>(null) }
     var showBulkDialog by remember { mutableStateOf(false) }
@@ -112,21 +126,27 @@ fun SetDetailScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var pendingExportFormat by remember { mutableStateOf("json") }
 
-    val createDocLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain")
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val payload = onExportSet(setId, pendingExportFormat)
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(payload.toByteArray())
-                }
-                onToast("Exported set as ${pendingExportFormat.uppercase()}")
+    fun writeExportUri(uri: android.net.Uri?, fmt: String) {
+        if (uri == null) return
+        scope.launch {
+            val payload = onExportSet(setId, fmt)
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(payload.toByteArray(Charsets.UTF_8))
             }
+            onToast("Exported set as ${fmt.uppercase()}")
         }
     }
+
+    val exportJsonLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> writeExportUri(uri, "json") }
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri -> writeExportUri(uri, "csv") }
+    val exportTsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/tab-separated-values")
+    ) { uri -> writeExportUri(uri, "tsv") }
 
     if (set == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -136,13 +156,31 @@ fun SetDetailScreen(
     }
 
     val accent = parseHexColor(set.coverColorHex)
-    val filteredCards = remember(cards, searchQuery) {
-        if (searchQuery.isBlank()) cards
-        else cards.filter {
-            it.word.contains(searchQuery, true) ||
-                it.translation.contains(searchQuery, true) ||
-                it.definition.contains(searchQuery, true) ||
-                it.example.contains(searchQuery, true)
+    val filteredCards = remember(cards, searchQuery, cardFilter, cardSort) {
+        cards.filter { card ->
+            val matchesSearch = searchQuery.isBlank() ||
+                card.word.contains(searchQuery, true) ||
+                card.translation.contains(searchQuery, true) ||
+                card.definition.contains(searchQuery, true) ||
+                card.example.contains(searchQuery, true) ||
+                card.notes.contains(searchQuery, true)
+            val matchesFilter = when (cardFilter) {
+                CardFilterOption.ALL -> true
+                CardFilterOption.NEW -> card.status == CardStatus.NEW
+                CardFilterOption.LEARNING -> card.status == CardStatus.LEARNING || card.status == CardStatus.REVIEW
+                CardFilterOption.MASTERED -> card.status == CardStatus.MASTERED
+                CardFilterOption.DIFFICULT -> card.lapses > 0 || (card.reviewCount > 0 && card.easeFactor < 2.15)
+                CardFilterOption.FAVORITES -> card.isFavorite
+            }
+            matchesSearch && matchesFilter
+        }.let { list ->
+            when (cardSort) {
+                CardSortOption.DEFAULT -> list
+                CardSortOption.AZ -> list.sortedBy { it.word.lowercase() }
+                CardSortOption.MOST_MISSED -> list.sortedWith(
+                    compareByDescending<FlashcardEntity> { it.lapses }.thenBy { it.easeFactor }
+                )
+            }
         }
     }
 
@@ -160,7 +198,7 @@ fun SetDetailScreen(
                         onClick = { showBulkDialog = true },
                         modifier = Modifier.testTag("btn_bulk_add")
                     ) {
-                        Icon(Icons.Rounded.PlaylistAdd, contentDescription = "Bulk add cards")
+                        Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = "Bulk add cards")
                     }
                     IconButton(
                         onClick = { showExportDialog = true },
@@ -284,9 +322,31 @@ fun SetDetailScreen(
                             onClick = { showBulkDialog = true },
                             modifier = Modifier.testTag("inline_bulk_add_btn")
                         ) {
-                            Icon(Icons.Rounded.PlaylistAdd, contentDescription = null)
+                            Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null)
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Bulk")
+                            Text("Upload / Bulk")
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CardFilterOption.entries.forEach { opt ->
+                            FilterChip(
+                                selected = cardFilter == opt,
+                                onClick = { cardFilter = opt },
+                                label = { Text(opt.label) }
+                            )
+                        }
+                        CardSortOption.entries.forEach { sort ->
+                            FilterChip(
+                                selected = cardSort == sort,
+                                onClick = { cardSort = sort },
+                                label = { Text("Sort: ${sort.label}") }
+                            )
                         }
                     }
                 }
@@ -294,18 +354,31 @@ fun SetDetailScreen(
                 if (filteredCards.isEmpty()) {
                     item {
                         EmptyStateView(
-                            title = "No cards in this set yet",
-                            subtitle = "Tap + to create a single flashcard or use Bulk Add to paste 50+ English–Uzbek word pairs at once.",
+                            title = if (cards.isEmpty()) "No cards in this set yet" else "No cards match your filter",
+                            subtitle = if (cards.isEmpty()) {
+                                "Tap + to create a single flashcard or upload a CSV, TSV, TXT, or JSON vocabulary file."
+                            } else {
+                                "Clear search or switch status filter to see all ${cards.size} cards."
+                            },
                             action = {
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Button(onClick = { showBulkDialog = true }) {
-                                        Text("Bulk Add Words")
+                                if (cards.isEmpty()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Button(onClick = { showBulkDialog = true }) {
+                                            Text("Upload / Bulk Add")
+                                        }
+                                        OutlinedButton(onClick = {
+                                            editingCard = null
+                                            showCardDialog = true
+                                        }) {
+                                            Text("Add One Card")
+                                        }
                                     }
+                                } else {
                                     OutlinedButton(onClick = {
-                                        editingCard = null
-                                        showCardDialog = true
+                                        searchQuery = ""
+                                        cardFilter = CardFilterOption.ALL
                                     }) {
-                                        Text("Add One Card")
+                                        Text("Reset Filters")
                                     }
                                 }
                             }
@@ -343,7 +416,8 @@ fun SetDetailScreen(
     }
 
     if (showBulkDialog) {
-        BulkAddDialog(
+        SmartBulkAddDialog(
+            existingWords = remember(cards) { cards.map { it.word.trim().lowercase() }.toSet() },
             onDismiss = { showBulkDialog = false },
             onSaveBulk = { drafts ->
                 onAddBulkCards(setId, drafts)
@@ -362,10 +436,13 @@ fun SetDetailScreen(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("json", "csv", "tsv").forEach { fmt ->
                             Button(onClick = {
-                                pendingExportFormat = fmt
                                 showExportDialog = false
-                                val ext = fmt
-                                createDocLauncher.launch("${set.title.replace(" ", "_")}.$ext")
+                                val fileName = "${set.title.replace(" ", "_")}.$fmt"
+                                when (fmt) {
+                                    "json" -> exportJsonLauncher.launch(fileName)
+                                    "csv" -> exportCsvLauncher.launch(fileName)
+                                    else -> exportTsvLauncher.launch(fileName)
+                                }
                             }) {
                                 Text("Save ${fmt.uppercase()}")
                             }
@@ -504,6 +581,48 @@ private fun FlashcardRowItem(
                     fontStyle = FontStyle.Italic,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+            }
+            if (card.synonyms.isNotEmpty() || card.antonyms.isNotEmpty() || card.notes.isNotBlank() || !card.imageUri.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (card.synonyms.isNotEmpty()) {
+                        Text(
+                            text = "Synonyms: ${card.synonyms.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    if (card.antonyms.isNotEmpty()) {
+                        Text(
+                            text = "Antonyms: ${card.antonyms.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                    if (card.notes.isNotBlank()) {
+                        Text(
+                            text = "Note: ${card.notes}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!card.imageUri.isNullOrBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                Icons.Rounded.Image,
+                                contentDescription = "Image attached",
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Image attached",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -672,115 +791,6 @@ private fun CardEditorDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancel") }
-        }
-    )
-}
-
-@Composable
-private fun BulkAddDialog(
-    onDismiss: () -> Unit,
-    onSaveBulk: (List<ParsedCardDraft>) -> Unit
-) {
-    var rawText by remember {
-        mutableStateOf(
-            "Nevertheless — Shunga qaramay\nInitially — Dastlab\nWithin — Ichida\nSignificant — Muhim\nApproach — Yondashuv"
-        )
-    }
-    val parsedDrafts = remember { mutableStateListOf<ParsedCardDraft>() }
-    var isPreviewStep by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (!isPreviewStep) "Bulk Add Flashcards" else "Review Parsed Cards (${parsedDrafts.size})") },
-        text = {
-            if (!isPreviewStep) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Paste words separated by Tab, comma (CSV), or ' — ' / ' - '. Supports 50+ words at once.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = rawText,
-                        onValueChange = { rawText = it },
-                        label = { Text("Paste vocabulary list") },
-                        minLines = 8,
-                        maxLines = 12,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("bulk_paste_input")
-                    )
-                    val count = remember(rawText) { ImportExportParser.parseBulkText(rawText).size }
-                    Text(
-                        text = "Detected $count valid pairs",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(340.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(parsedDrafts) { idx, item ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = item.word,
-                                onValueChange = { parsedDrafts[idx] = item.copy(word = it) },
-                                label = { Text("Word") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedTextField(
-                                value = item.translation,
-                                onValueChange = { parsedDrafts[idx] = item.copy(translation = it) },
-                                label = { Text("Uzbek") },
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            IconButton(onClick = { parsedDrafts.removeAt(idx) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Remove row")
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (!isPreviewStep) {
-                Button(
-                    onClick = {
-                        parsedDrafts.clear()
-                        parsedDrafts.addAll(ImportExportParser.parseBulkText(rawText))
-                        isPreviewStep = true
-                    },
-                    enabled = ImportExportParser.parseBulkText(rawText).isNotEmpty(),
-                    modifier = Modifier.testTag("bulk_parse_preview_btn")
-                ) {
-                    Text("Preview & Edit")
-                }
-            } else {
-                Button(
-                    onClick = { onSaveBulk(parsedDrafts.toList()) },
-                    enabled = parsedDrafts.isNotEmpty(),
-                    modifier = Modifier.testTag("bulk_save_all_btn")
-                ) {
-                    Text("Save ${parsedDrafts.size} Cards")
-                }
-            }
-        },
-        dismissButton = {
-            if (isPreviewStep) {
-                TextButton(onClick = { isPreviewStep = false }) { Text("Back") }
-            } else {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
-            }
         }
     )
 }

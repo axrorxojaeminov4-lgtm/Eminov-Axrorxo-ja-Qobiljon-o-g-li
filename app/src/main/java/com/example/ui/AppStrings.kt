@@ -58,4 +58,28 @@ object AppStrings {
             }
         }
     }
+
+    fun label(lang: AppLanguage, key: String): String {
+        val uz = lang == AppLanguage.UZ
+        return when (key) {
+            "search_hint" -> if (uz) "Inglizcha so'z, o'zbekcha tarjima yoki teg qidiring..." else "Search English words, Uzbek translations, tags..."
+            "continue_study" -> if (uz) "O'rganishni davom ettirish" else "Continue Studying"
+            "review_due" -> if (uz) "Takrorlash" else "Review Due"
+            "learn_new" -> if (uz) "Yangi so'zlar" else "Learn New"
+            "practice_difficult" -> if (uz) "Qiyin so'zlar" else "Difficult Words"
+            "practice_modes" -> if (uz) "Mashg'ulot turlari" else "Practice Modes"
+            "weekly_activity" -> if (uz) "Haftalik faollik" else "Weekly Activity"
+            "recent_sets" -> if (uz) "Oxirgi o'rganilgan to'plamlar" else "Recently Studied Sets"
+            "word_of_day" -> if (uz) "Kun so'zi" else "Word of the Day"
+            "all_sets" -> if (uz) "Barchasi" else "All Sets"
+            "full_stats" -> if (uz) "Batafsil" else "Full Stats"
+            "total_learned" -> if (uz) "O'rganilgan" else "Total Learned"
+            "due_review" -> if (uz) "Takrorlash kerak" else "Due for Review"
+            "new_words" -> if (uz) "Yangi so'zlar" else "New Words"
+            "accuracy" -> if (uz) "Aniqlik" else "Accuracy"
+            "stats_title" -> if (uz) "O'quv statistikasi" else "Learning Statistics"
+            "settings_title" -> if (uz) "Sozlamalar" else "Settings"
+            else -> key
+        }
+    }
 }

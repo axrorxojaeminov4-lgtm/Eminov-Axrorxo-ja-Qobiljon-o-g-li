@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -168,7 +169,8 @@ fun SetSummaryCard(
     masteredCount: Int,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trailingActions: (@Composable RowScope.() -> Unit)? = null
 ) {
     val accent = parseHexColor(set.coverColorHex)
     Card(
@@ -261,6 +263,7 @@ fun SetSummaryCard(
                     tint = if (set.isFavorite) LocalSemanticColors.current.warning else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            trailingActions?.invoke(this)
         }
     }
 }
